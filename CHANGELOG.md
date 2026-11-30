@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Every job is one line in the island and the menu: name, kind, a thin progress bar, then the percentage and time left, "Failed" in red, or how long it has waited. Up to 20 jobs, then "+N more".
+- A failed job turns the menu bar pill red but keeps the running job's figures; "Failed" shows only when nothing else is running.
+- Clear Failed Jobs, in the island and the menu, removes failed jobs and their red warning. Clearing past jobs clears failed ones too.
+- Parallel jobs show their combined copy and verify speed and the longest time left; an offload's speed comes from its copy phase.
+- Copy, Verify and Transcode tags beside card names, Clear for past jobs, foldable Settings sections that size to their content, and the island capped to the screen's height.
+
 ## 1.0.6 - 2026-11-18
 
 - Past jobs can be hidden from the island and the menu in Settings, which also chooses how many: today's, this week's, or the last 5, 10 or 20. Finished jobs are now kept between launches for 14 days, so This week survives a restart or an update.

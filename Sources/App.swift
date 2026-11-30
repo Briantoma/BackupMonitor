@@ -131,14 +131,13 @@ final class Store: ObservableObject {
     }
     var running: [Job] { shown.filter { !$0.isWaiting } }
     var queued: [Job] { shown.filter(\.isWaiting) }
-    static let fullRows = 3, listedJobs = 8
-    /// The open island's job list: full rows first, then one-line rows, then a count of the rest.
-    var listed: (full: [Job], compact: [Job], more: Int) {
-        let full = Array(running.prefix(Self.fullRows))
-        let rest = Array(running.dropFirst(Self.fullRows)) + queued
-        let compact = Array(rest.prefix(Self.listedJobs - full.count))
-        return (full, compact, rest.count - compact.count)
+    static let listedJobs = 20
+    /// The open island's job list: one line per job, running first, then a count of the rest.
+    var listed: (compact: [Job], more: Int) {
+        let all = running + queued
+        return (Array(all.prefix(Self.listedJobs)), max(all.count - Self.listedJobs, 0))
     }
+    var failed: [Job] { shown.filter { $0.state == .failed } }
     var primary: Job? { running.first { !$0.state.isFinished } ?? queued.first ?? shown.last }
 
     func start() {
@@ -304,6 +303,7 @@ final class Store: ObservableObject {
 
     /// Empties the past jobs, also those Silverstack's log still holds, until new ones finish.
     func clearPastJobs() {
+        clearFailedJobs()
         pastJobsCleared = Date()
         UserDefaults.standard.set(pastJobsCleared, forKey: "pastJobs.cleared")
         saved = []
@@ -329,9 +329,10 @@ final class Store: ObservableObject {
         opensAtLogin = SMAppService.mainApp.status == .enabled
     }
 
-    func dismiss(_ job: Job) {
-        sources.forEach { $0.tracker.dismiss(job.id) }
-        demoJobs = nil
+    /// Failed jobs stay until cleared, keeping the menu bar red and the island open.
+    func clearFailedJobs() {
+        for job in failed { sources.forEach { $0.tracker.dismiss(job.id) } }
+        if demoJobs?.contains(where: { $0.state == .failed }) == true { demoJobs = nil }
         tick()
     }
 
@@ -465,20 +466,20 @@ struct IslandMetrics {
         let listed = store.listed, hovering = store.isHovering
         let recent = hovering ? store.recent.count : 0
         let volumes: Int? = hovering && Preferences.shared.showVolumes && !store.volumes.isEmpty ? store.listedVolumes.count : nil
-        let height = Self.expandedHeight(full: listed.full.count, compact: listed.compact.count, more: listed.more > 0,
+        let height = Self.expandedHeight(compact: listed.compact.count, more: listed.more > 0, failed: !store.failed.isEmpty,
                                          recent: recent, volumes: volumes, hovering: hovering,
                                          warning: store.logProblem != nil, top: self.height)
         let lists = (recent > 0 ? 26 + CGFloat(recent) * 26 : 0) + (volumes.map { 26 + CGFloat($0) * 26 } ?? 0)
         return (height, lists)
     }
 
-    static func expandedHeight(full: Int, compact: Int, more: Bool, recent: Int, volumes: Int?, hovering: Bool,
+    static func expandedHeight(compact: Int, more: Bool, failed: Bool, recent: Int, volumes: Int?, hovering: Bool,
                                warning: Bool, top: CGFloat) -> CGFloat {
         func list(_ rows: Int) -> CGFloat { rows > 0 ? 26 + CGFloat(rows) * 26 : 0 }
         let controls: CGFloat = hovering ? 34 + (warning ? 34 : 0) : 0
         let volumeHeight = volumes.map { 26 + CGFloat($0) * 26 } ?? 0
-        let compactHeight: CGFloat = compact > 0 || more ? 8 + CGFloat(compact) * 26 + (more ? 22 : 0) : 0
-        return top + 8 + CGFloat(full) * 92 + compactHeight + list(recent) + volumeHeight + controls + 12
+        let compactHeight: CGFloat = compact > 0 || more ? 8 + CGFloat(compact) * 26 + (more ? 22 : 0) + (failed ? 26 : 0) : 0
+        return top + compactHeight + list(recent) + volumeHeight + controls + 12
     }
 }
 
@@ -522,7 +523,7 @@ struct Palette {
 
 /// One row of the menu bar menu. Each is its own menu item, so macOS scrolls a menu taller than the screen.
 enum MenuPart {
-    case job(String), compact(String), more(Int), pastHeader, past(RecentRow)
+    case compact(String), more(Int), pastHeader, past(RecentRow)
 }
 
 struct IslandView: View {
@@ -545,7 +546,6 @@ struct IslandView: View {
     private func menuRow(_ part: MenuPart) -> some View {
         Group {
             switch part {
-            case .job(let id): if let job = store.shown.first(where: { $0.id == id }) { row(job).frame(height: 84) }
             case .compact(let id): if let job = store.shown.first(where: { $0.id == id }) { compactRow(job).frame(height: 26) }
             case .more(let count):
                 Text("+\(count) more").font(.system(size: 11.5)).foregroundColor(palette.faint).frame(height: 22)
@@ -660,9 +660,18 @@ struct IslandView: View {
 
     @ViewBuilder private var jobList: some View {
         let listed = store.listed
-        ForEach(listed.full) { row($0).frame(height: 84) }
         if !listed.compact.isEmpty || listed.more > 0 {
             VStack(alignment: .leading, spacing: 0) {
+                if !store.failed.isEmpty {
+                    HStack {
+                        Spacer()
+                        Button("Clear Failed Jobs") { store.clearFailedJobs() }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(palette.button)
+                    }
+                    .frame(height: 26)
+                }
                 ForEach(listed.compact) { compactRow($0).frame(height: 26) }
                 if listed.more > 0 {
                     Text("+\(listed.more) more").font(.system(size: 11.5)).foregroundColor(palette.faint)
@@ -686,7 +695,7 @@ struct IslandView: View {
                 }
                 .frame(width: 90, height: 4)
             Text(compactDetail(job)).font(.system(size: 11.5).monospacedDigit())
-                .foregroundColor(job.isWaiting ? palette.dim : palette.detail)
+                .foregroundColor(job.state == .failed ? .red : job.isWaiting ? palette.dim : palette.detail)
                 .lineLimit(1).frame(width: 96, alignment: .trailing)
         }
     }
@@ -844,73 +853,12 @@ struct IslandView: View {
         return parts.joined(separator: " · ")
     }
 
-    private func row(_ job: Job) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 8) {
-                Text(job.title).font(.system(size: 14, weight: .semibold)).lineLimit(1).truncationMode(.middle)
-                kindTag(job, size: 12)
-                Spacer(minLength: 8)
-                if job.state == .failed {
-                    Button("Dismiss") { store.dismiss(job) }.buttonStyle(.plain)
-                        .font(.system(size: 12, weight: .medium)).foregroundColor(palette.button)
-                }
-                Text(shortStatus(job))
-                    .font(.system(size: 15, weight: .semibold, design: .rounded).monospacedDigit())
-                    .foregroundColor(tint(job))
-            }
-            // Drawn by hand because the system bar turns grey in a window that isn't key.
-            GeometryReader { bar in
-                Capsule().fill(palette.track)
-                    .overlay(alignment: .leading) {
-                        Capsule().fill(tint(job)).frame(width: bar.size.width * CGFloat(job.fraction ?? 0))
-                    }
-            }
-            .frame(height: 6)
-            Text(detailLine(job)).font(.system(size: 11.5).monospacedDigit())
-                .foregroundColor(palette.detail).lineLimit(1)
-            Text(fileLine(job)).font(.system(size: 11.5))
-                .foregroundColor(job.lastError == nil && store.slowCard(job) == nil ? palette.faint : .orange)
-                .lineLimit(1).truncationMode(.middle)
-        }
-    }
-
     /// Copy, Verify, Transcode or Upload, beside the card name.
     private func kindTag(_ job: Job, size: CGFloat) -> some View {
         Text(job.kindTag).font(.system(size: size, weight: .medium))
             .foregroundColor(palette.faint).lineLimit(1).fixedSize()
     }
 
-    private func detailLine(_ job: Job) -> String {
-        // The kind is beside the name, so this starts with the card a verify reads back, or the
-        // phase of an offload's current file when it is being checked rather than copied.
-        var parts: [String] = []
-        if let subject = job.verifySubject {
-            parts.append(subject)
-        } else if job.kind == "Copy", let phase = job.phase?.capitalized, phase != job.kindTag {
-            parts.append(phase)
-        }
-        if job.state == .finishing { parts = ["Finishing"] }
-        if let info = job.info {
-            // With sizes shown, the file count is left out so the time left fits on the line.
-            if job.showsBytes && !job.state.isFinished {
-                parts.append("\(Format.bytes(job.doneBytes)) of \(Format.bytes(info.totalBytes))")
-            } else {
-                parts.append("\(job.doneTasks)/\(info.totalTasks) files")
-            }
-        }
-        if let speed = job.shownSpeed(store.readouts[job.id]) { parts.append(speed) }
-        if job.state == .running, let remaining = store.readouts[job.id]?.remaining { parts.append("\(remaining) left") }
-        return parts.joined(separator: " · ")
-    }
-
-    private func fileLine(_ job: Job) -> String {
-        if let error = job.lastError { return "\(job.errors) error\(job.errors == 1 ? "" : "s"): \(error)" }
-        if let slow = store.slowCard(job) { return slow.text }
-        if isSilent(job) {
-            return "No update for \(Format.duration(store.now.timeIntervalSince(job.lastActivity)))"
-        }
-        return job.currentFile ?? ""
-    }
 }
 
 /// Takes a click straight away, as this window never becomes key.
@@ -1215,7 +1163,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
     private var menuContentsKey: String {
         let listed = store.listed
-        return [listed.full.map(\.id).joined(separator: ","), listed.compact.map(\.id).joined(separator: ","),
+        return [listed.compact.map(\.id).joined(separator: ","), store.failed.map(\.id).joined(separator: ","),
                 "\(listed.more)", store.recent.map(\.id).joined(separator: ","),
                 prefs.showVolumes ? store.visibleVolumes.map(\.key).joined(separator: ",") : "-",
                 store.logProblem ?? "", Updater.shared.available?.version ?? ""].joined(separator: "|")
@@ -1241,7 +1189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
         // The island's job rows, live while the menu is open. Jobs starting meanwhile show at the next opening.
         let listed = store.listed, past = store.recent
-        var parts: [MenuPart] = listed.full.map { .job($0.id) } + listed.compact.map { .compact($0.id) }
+        var parts: [MenuPart] = listed.compact.map { .compact($0.id) }
         if listed.more > 0 { parts.append(.more(listed.more)) }
         if !past.isEmpty { parts += [.pastHeader] + past.map { .past($0) } }
         for part in parts {
@@ -1250,6 +1198,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             let item = NSMenuItem()
             item.view = row
             menu.addItem(item)
+        }
+        if !store.failed.isEmpty {
+            menu.addItem(withTitle: "Clear Failed Jobs", action: #selector(clearFailedJobs), keyEquivalent: "").target = self
         }
         if !parts.isEmpty { menu.addItem(.separator()) }
         if prefs.showVolumes {
@@ -1274,6 +1225,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         menu.addItem(withTitle: "Quit Backup Monitor", action: #selector(NSApplication.terminate), keyEquivalent: "q")
     }
 
+    @objc private func clearFailedJobs() { store.clearFailedJobs() }
     @objc private func toggleIsland() { prefs.showIsland.toggle() }
 
     private func item(for volume: VolumeStatus) -> NSMenuItem {
@@ -1346,8 +1298,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         followedJob = active?.id
         let green = (greenUntil ?? .distantPast) > now && active == nil
         let hasText = !options.subtracting(.wheel).isEmpty
-        let text = !hasText ? "" : failed ? "Failed" : green ? "Done" : MenuBarStatus.text(for: jobs, options: options, readouts: store.readouts,
-                                                                                                     speedMode: prefs.speedMode)
+        // A failure turns the pill red but keeps the running job's figures; "Failed" only when nothing else runs.
+        let figures = MenuBarStatus.text(for: jobs, options: options, readouts: store.readouts, speedMode: prefs.speedMode)
+        let text = !hasText ? "" : green ? "Done" : failed && figures.isEmpty ? "Failed" : figures
         let tone = MenuBarStatus.tone(for: jobs, slow: !store.slow.isEmpty, green: green, quietAfter: Store.silentAfter, now: now)
         let busy = active != nil || failed || green
         // With no readouts chosen, or none that fit, the drive icon itself takes the colour.

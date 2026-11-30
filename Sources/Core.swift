@@ -110,14 +110,6 @@ struct Job: Identifiable {
         return disks.isEmpty ? nil : "Verify \(info.title)"
     }
 
-    /// What a verify job reads back, for the line under its name: the card, or "3 disks" (Lab 8).
-    var verifySubject: String? {
-        guard kind == "Verify", let info, !info.verified.isEmpty else { return nil }
-        let disks = verifiedDisks
-        if disks.count > 1 { return "\(disks.count) disks" }
-        return disks.isEmpty ? nil : info.title
-    }
-
     var kindLabel: String {
         switch kind {
         case "Copy": return "Offload"
