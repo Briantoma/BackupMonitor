@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.7 - 2026-11-30
 
 - Every job is one line in the island and the menu: name, kind, a thin progress bar, then the percentage and time left, "Failed" in red, or how long it has waited. Up to 20 jobs, then "+N more".
 - A failed job turns the menu bar pill red but keeps the running job's figures; "Failed" shows only when nothing else is running.
