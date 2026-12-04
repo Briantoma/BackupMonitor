@@ -1302,17 +1302,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             }
             menu.addItem(.separator())
         }
-        let island = menu.addItem(withTitle: "Show Island", action: #selector(toggleIsland), keyEquivalent: "")
-        island.target = self
-        island.state = prefs.showIsland ? .on : .off
-        menu.addItem(.separator())
         menu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",").target = self
         menu.addItem(withTitle: "About Backup Monitor", action: #selector(showAbout), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "Quit Backup Monitor", action: #selector(NSApplication.terminate), keyEquivalent: "q")
+        menu.addItem(withTitle: "Quit Backup Monitor", action: #selector(quit), keyEquivalent: "q").target = self
     }
 
+    // Own selector: macOS 26 adds an xmark icon to items calling terminate(_:).
+    @objc private func quit() { NSApp.terminate(nil) }
+
     @objc private func clearFailedJobs() { store.clearFailedJobs() }
-    @objc private func toggleIsland() { prefs.showIsland.toggle() }
 
     private func item(for volume: VolumeStatus) -> NSMenuItem {
         let item = NSMenuItem(title: volume.name, action: #selector(reveal), keyEquivalent: "")

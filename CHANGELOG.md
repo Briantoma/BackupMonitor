@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The menu bar menu no longer has Show Island (it stays in Settings), and Quit no longer shows a cross icon.
+
 ## 1.0.8 - 2026-12-04
 
 - DaVinci Resolve renders: jobs in Resolve's render queue, background renders included, are listed with Silverstack's jobs, tagged Resolve, with their FPS and time left. Needs Resolve's Preferences > System > General > External scripting using set to Local. On by default in Settings (Show DaVinci Resolve renders).
