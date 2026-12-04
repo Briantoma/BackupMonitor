@@ -79,6 +79,8 @@ struct Job: Identifiable {
     var copyStarted: [String: Date] = [:]
     var copies: [(name: String, start: Date, end: Date)] = []
     var currentFile: String?
+    /// How far a DaVinci Resolve render is, as Resolve reports it: it has no files to count.
+    var renderedFraction: Double?
     var errors = 0
     var lastError: String?
 
@@ -126,6 +128,7 @@ struct Job: Identifiable {
         switch kind {
         case "Copy": return "Offload"
         case "Render": return "Transcode"
+        case "Resolve": return "Resolve render"
         case "Verify": return "Verify"
         case "DailiesUpload": return "Upload"
         default: return kind
@@ -146,7 +149,10 @@ struct Job: Identifiable {
 
     /// A render task's size in the database is its frame count, which weights progress
     /// correctly but must never be displayed as bytes.
-    var showsBytes: Bool { kind != "Render" && (info?.totalBytes ?? 0) > 0 }
+    var showsBytes: Bool { !isRender && (info?.totalBytes ?? 0) > 0 }
+
+    /// A Silverstack transcode or a DaVinci Resolve render: frames, not bytes, and blue when done.
+    var isRender: Bool { kind == "Render" || kind == "Resolve" }
 
     /// Started but nothing logged yet, like a transcode waiting for its offload to finish.
     /// Silverstack has no queued state of its own: jobs turn "started" within a second of
@@ -159,6 +165,7 @@ struct Job: Identifiable {
     /// guessing: a wrong percentage on an offload is worse than none.
     var fraction: Double? {
         if state == .succeeded { return 1 }
+        if let renderedFraction { return renderedFraction }
         guard let info, info.totalTasks > 0 else { return nil }
         if info.totalBytes > 0 { return min(doneBytes / info.totalBytes, 1) }
         // Some jobs have no sizes in the database, so they count tasks instead.
@@ -337,10 +344,11 @@ extension Job {
         return copying >= 1 && bytes > 0 ? bytes / copying : nil
     }
 
-    /// The measured speed, or Silverstack's FPS for a render, which has no byte sizes.
+    /// The measured speed, Silverstack's FPS for one of its transcodes, which have no byte sizes,
+    /// or the FPS worked out for a Resolve render.
     func shownSpeed(_ readout: Readout?) -> String? {
         guard state == .running else { return nil }
-        return showsBytes ? readout?.speed : speed
+        return showsBytes || kind == "Resolve" ? readout?.speed : speed
     }
 }
 
@@ -568,8 +576,8 @@ struct RecentRow: Identifiable {
 
     var id: String { jobs[0].id }
     var title: String { jobs[0].title }
-    var hasGreenTick: Bool { jobs.contains { $0.state == .succeeded && $0.kind != "Render" } }
-    var hasBlueTick: Bool { jobs.contains { $0.state == .succeeded && $0.kind == "Render" } }
+    var hasGreenTick: Bool { jobs.contains { $0.state == .succeeded && !$0.isRender } }
+    var hasBlueTick: Bool { jobs.contains { $0.state == .succeeded && $0.isRender } }
     var offload: Job? { jobs.first { $0.kind == "Copy" } }
 
     private static func canShare(_ job: Job) -> Bool {
@@ -750,6 +758,10 @@ enum Format {
             : String(format: "%.1f MB/s", bytesPerSecond / 1e6)
     }
 
+    static func fps(_ framesPerSecond: Double) -> String {
+        framesPerSecond >= 100 ? "\(Int(framesPerSecond.rounded())) FPS" : String(format: "%.1f FPS", framesPerSecond)
+    }
+
     static func duration(_ seconds: TimeInterval) -> String {
         let total = Int(seconds.rounded())
         if total < 60 { return "\(total)s" }
@@ -766,27 +778,82 @@ struct MenuBarOptions: OptionSet {
     static let jobCount = MenuBarOptions(rawValue: 1 << 2)
     static let wheel = MenuBarOptions(rawValue: 1 << 3)
     static let speed = MenuBarOptions(rawValue: 1 << 4)
+
+    /// The figures in the pill, in their standard order. The wheel is the pill's left end, so it stays first.
+    static let figures: [MenuBarOptions] = [.percent, .speed, .remaining, .jobCount]
+
+    var key: String {
+        switch self {
+        case .percent: return "percent"
+        case .speed: return "speed"
+        case .remaining: return "remaining"
+        case .jobCount: return "jobs"
+        default: return "wheel"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .percent: return "Percentage"
+        case .speed: return "Speed"
+        case .remaining: return "Time left"
+        case .jobCount: return "Jobs"
+        default: return "Wheel"
+        }
+    }
+
+    /// Stored as "speed,percent,remaining,jobs". Missing figures go at the end, so an order saved
+    /// by an older version still holds every one.
+    static func order(_ text: String?) -> [MenuBarOptions] {
+        var order: [MenuBarOptions] = []
+        for key in (text ?? "").split(separator: ",") {
+            if let figure = figures.first(where: { $0.key == key }), !order.contains(figure) { order.append(figure) }
+        }
+        return order + figures.filter { !order.contains($0) }
+    }
+
+    /// Moves a figure to where another one is, as when dragged over it.
+    static func move(_ figure: MenuBarOptions, to target: MenuBarOptions, in order: [MenuBarOptions]) -> [MenuBarOptions] {
+        guard figure != target, let from = order.firstIndex(of: figure), let to = order.firstIndex(of: target) else { return order }
+        var order = order
+        order.remove(at: from)
+        order.insert(figure, at: to)
+        return order
+    }
+}
+
+/// Which app's jobs the menu bar follows first when Silverstack and DaVinci Resolve both run.
+enum MenuBarFirst: String, CaseIterable {
+    case silverstack, resolve
+
+    var label: String { self == .silverstack ? "Silverstack" : "DaVinci Resolve" }
 }
 
 enum MenuBarStatus {
+    /// The jobs with the chosen app's first, each app's keeping their order.
+    static func ordered(_ jobs: [Job], first: MenuBarFirst) -> [Job] {
+        guard first == .resolve else { return jobs }
+        return jobs.filter { $0.kind == "Resolve" } + jobs.filter { $0.kind != "Resolve" }
+    }
+
     /// The job the menu bar follows: the first one actually copying or rendering.
     static func active(_ jobs: [Job]) -> Job? { jobs.first { !$0.state.isFinished && !$0.isWaiting } }
 
     static func text(for jobs: [Job], options: MenuBarOptions, readouts: [String: Readout],
-                     speedMode: SpeedMode = .first) -> String {
+                     speedMode: SpeedMode = .first, order: [MenuBarOptions] = MenuBarOptions.figures) -> String {
         guard let job = active(jobs) else { return "" }
-        var parts: [String] = []
-        if options.contains(.percent), let fraction = job.fraction { parts.append("\(Format.percent(fraction))%") }
-        if options.contains(.speed),
-           let speed = CombinedSpeed.text(for: jobs, following: job, readouts: readouts, mode: speedMode) { parts.append(speed) }
-        if options.contains(.remaining), let remaining = LongestRemaining.text(for: jobs, following: job, readouts: readouts) {
-            parts.append(remaining)
+        let parts: [String?] = order.filter { options.contains($0) }.map { figure in
+            switch figure {
+            case .percent: return job.fraction.map { "\(Format.percent($0))%" }
+            case .speed: return CombinedSpeed.text(for: jobs, following: job, readouts: readouts, mode: speedMode)
+            case .remaining: return LongestRemaining.text(for: jobs, following: job, readouts: readouts)
+            case .jobCount:
+                let count = jobs.filter { !$0.state.isFinished }.count
+                return "\(count) job\(count == 1 ? "" : "s")"
+            default: return nil
+            }
         }
-        if options.contains(.jobCount) {
-            let count = jobs.filter { !$0.state.isFinished }.count
-            parts.append("\(count) job\(count == 1 ? "" : "s")")
-        }
-        return parts.joined(separator: " · ")
+        return parts.compactMap { $0 }.joined(separator: " · ")
     }
 
 }
@@ -968,5 +1035,160 @@ struct PillShape: Equatable {
         }
         alpha = part(0, 0.3)
         widen = 1 - pow(1 - part(0.3, 0.7), 3)
+    }
+}
+
+/// One job in DaVinci Resolve's render queue, as Resolve's own scripting tool reports it.
+struct ResolveRender: Equatable {
+    var id: String
+    var status: String
+    var percent: Double
+    var msLeft: Double?
+    var msTaken: Double?
+    var frames: Int
+    /// "C007C001_261204VB.mxf and more" for clips rendered one by one.
+    var output: String
+    var timeline: String
+
+    /// The script that prints the queue, run by Resolve's `fuscript`. Lines start with a tag so
+    /// the tool's own banner is skipped.
+    static let script = """
+    local resolve = Resolve()
+    if not resolve then return end
+    local project = resolve:GetProjectManager():GetCurrentProject()
+    if not project then return end
+    local function clean(v) return (tostring(v or ""):gsub("[\\t\\n]", " ")) end
+    print("BMRQ\\t" .. tostring(project:IsRenderingInProgress()))
+    for _, job in ipairs(project:GetRenderJobList() or {}) do
+      local s = project:GetRenderJobStatus(job.JobId) or {}
+      print(table.concat({"BMRJ", clean(job.JobId), clean(s.JobStatus), clean(s.CompletionPercentage),
+        clean(s.EstimatedTimeRemainingInMs), clean(s.TimeTakenToRenderInMs),
+        clean((tonumber(job.MarkOut) or 0) - (tonumber(job.MarkIn) or 0) + 1),
+        clean(job.OutputFilename), clean(job.TimelineName)}, "\\t"))
+    end
+    """
+
+    /// The queue and whether Resolve is rendering, nil when Resolve didn't answer.
+    static func parse(_ text: String) -> (rendering: Bool, jobs: [ResolveRender])? {
+        var rendering: Bool?
+        var jobs: [ResolveRender] = []
+        for line in text.split(separator: "\n") {
+            let fields = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+            if fields.first == "BMRQ", fields.count >= 2 { rendering = fields[1] == "true" }
+            guard fields.first == "BMRJ", fields.count >= 9, !fields[1].isEmpty else { continue }
+            jobs.append(ResolveRender(id: fields[1], status: fields[2], percent: Double(fields[3]) ?? 0,
+                                      msLeft: Double(fields[4]), msTaken: Double(fields[5]),
+                                      frames: Int(Double(fields[6]) ?? 0), output: fields[7], timeline: fields[8]))
+        }
+        return rendering.map { ($0, jobs) }
+    }
+
+    /// The first clip, "C007C001_261204VB + more", or the timeline when the output has no name.
+    var title: String {
+        var name = output, more = false
+        if name.hasSuffix(" and more") {
+            name = String(name.dropLast(" and more".count))
+            more = true
+        }
+        name = (name as NSString).deletingPathExtension
+        if name.isEmpty { return timeline.isEmpty ? "Resolve render" : timeline }
+        return more ? "\(name) + more" : name
+    }
+
+    /// Rendering, or queued for a background render. A plain "Ready" job sits in the queue until
+    /// someone renders it, so it only counts as queued while Resolve is rendering.
+    func state(rendering: Bool) -> JobState? {
+        switch status {
+        case "Rendering": return .running
+        case "Complete": return .succeeded
+        case "Failed": return .failed
+        case "Cancelled": return .cancelled
+        case "Ready": return rendering ? .running : nil
+        default: return status.hasPrefix("Ready") || status.hasPrefix("Queued") ? .running : nil
+        }
+    }
+}
+
+/// Turns Resolve's render queue into jobs beside Silverstack's. Renders already finished when the
+/// app first sees them are history, left out; one that finishes while followed goes to past jobs.
+final class ResolveQueue {
+    private(set) var jobs: [Job] = []
+    private(set) var recent: [Job] = []
+    private var followed: [String: Job] = [:]
+    private var rates: [String: [(date: Date, fps: Double)]] = [:]
+    /// Resolve's own time left for each render, in seconds.
+    private var left: [String: Double] = [:]
+    private var dismissed = Set<String>()
+    static let fpsWindow: TimeInterval = 20
+
+    func update(_ renders: [ResolveRender], rendering: Bool, now: Date, keepFinished: TimeInterval = 8) {
+        var live: [Job] = []
+        for render in renders {
+            let id = "resolve-\(render.id)"
+            guard let state = render.state(rendering: rendering), !dismissed.contains(id) else { continue }
+            var job = followed[id]
+            if job == nil {
+                // Finished before it was ever seen running.
+                if state.isFinished { continue }
+                job = Job(id: id, url: "", kind: "Resolve", workflow: render.timeline, startedAt: now, lastActivity: now)
+            }
+            guard var job else { continue }
+            job.info = JobInfo(title: render.title, totalTasks: max(render.frames, 0))
+            let isRendering = render.status == "Rendering"
+            job.currentFile = isRendering ? render.output : nil
+            job.renderedFraction = isRendering ? min(max(render.percent / 100, 0), 1) : nil
+            if isRendering {
+                // Resolve is working on it: never quiet, even when 1% takes longer than 20 s.
+                job.lastActivity = now
+                if let left = render.msLeft, left > 0, render.frames > 0, render.percent < 100 {
+                    let fps = (1 - render.percent / 100) * Double(render.frames) / (left / 1000)
+                    rates[id, default: []].append((now, fps))
+                }
+                rates[id] = rates[id]?.filter { now.timeIntervalSince($0.date) <= Self.fpsWindow }
+            } else {
+                rates[id] = nil
+            }
+            if state.isFinished && !job.state.isFinished {
+                job.endedAt = now
+                if let taken = render.msTaken, taken > 0 { job.startedAt = now.addingTimeInterval(-taken / 1000) }
+                job.lastActivity = now
+                recent.insert(job, at: 0)
+            }
+            job.state = state
+            left[id] = isRendering ? render.msLeft.map { $0 / 1000 } : nil
+            followed[id] = job
+            // Failed ones stay until cleared, like Silverstack's.
+            if !state.isFinished || state == .failed || now.timeIntervalSince(job.endedAt ?? now) < keepFinished {
+                live.append(job)
+            }
+        }
+        // Removed from Resolve's queue: no longer followed.
+        let listed = Set(renders.map { "resolve-\($0.id)" })
+        followed = followed.filter { listed.contains($0.key) }
+        recent = Array(recent.prefix(16))
+        jobs = live
+    }
+
+    /// Resolve gone: nothing of its is running any more.
+    func clear() {
+        jobs = []
+        followed = followed.filter { $0.value.state.isFinished }
+        rates = [:]
+        left = [:]
+    }
+
+    func dismiss(_ id: String) {
+        dismissed.insert(id)
+        jobs.removeAll { $0.id == id }
+    }
+
+    /// FPS averaged over the last 20 s, from Resolve's frames left over its time left, and that time left.
+    func readout(for id: String) -> Readout? {
+        guard let job = followed[id], job.state == .running, job.renderedFraction != nil else { return nil }
+        let seconds = left[id]
+        let samples = rates[id] ?? []
+        let fps = samples.isEmpty ? nil : samples.map(\.fps).reduce(0, +) / Double(samples.count)
+        return Readout(speed: fps.map(Format.fps), remaining: seconds.map(Format.duration),
+                       bytesPerSecond: nil, secondsLeft: seconds)
     }
 }

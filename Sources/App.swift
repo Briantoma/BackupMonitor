@@ -111,6 +111,10 @@ final class Store: ObservableObject {
     private var isScanning = false
     private var scanAgain = false
     private let speedWatch = SpeedWatch()
+    /// DaVinci Resolve's render queue, listed with Silverstack's jobs.
+    let resolve = ResolveQueue()
+    private let resolveReader = ResolveReader()
+    private var resolveMisses = 0
     private var lastFinished: [String] = []
     /// Finished jobs kept between launches, newest first.
     private var saved: [PastJob] = UserDefaults.standard.data(forKey: "pastJobs.saved")
@@ -219,7 +223,8 @@ final class Store: ObservableObject {
             source.tracker.prune(now: Date(), finishedFor: Self.keepFinished)
             lookUpSizes(source)
         }
-        let combined = sources.flatMap(\.tracker.jobs)
+        followResolve()
+        let combined = sources.flatMap(\.tracker.jobs) + resolve.jobs
         if combined.map(\.signature) != jobs.map(\.signature) { jobs = combined }
         let prefs = Preferences.shared
         var nowSlow = speedWatch.update(jobs: combined, rules: prefs.rules, now: Date())
@@ -239,7 +244,7 @@ final class Store: ObservableObject {
             logProblem = problem
             if let problem, prefs.notifyLogs { Notifier.post(id: "logs", title: "Backup Monitor can't follow Silverstack", body: problem) }
         }
-        let finished = sources.flatMap(\.tracker.recent)
+        let finished = sources.flatMap(\.tracker.recent) + resolve.recent
         if finished.map(\.signature) != lastFinished {
             lastFinished = finished.map(\.signature)
             for job in finished where seenFinished.insert(job.id).inserted && prefs.notifyJobs { announce(job) }
@@ -253,6 +258,25 @@ final class Store: ObservableObject {
         }
     }
 
+    /// Reads Resolve's queue while Resolve is open. A few unanswered reads in a row, as when
+    /// Resolve quits or its scripting is off, empty its jobs.
+    private func followResolve() {
+        guard Preferences.shared.followResolve, Testing.logRoot == nil, resolveReader.isResolveOpen else {
+            if !resolve.jobs.isEmpty { resolve.clear() }
+            return
+        }
+        resolveReader.read(now: Date()) { [weak self] result in
+            guard let self else { return }
+            if let result {
+                self.resolveMisses = 0
+                self.resolve.update(result.jobs, rendering: result.rendering, now: Date(), keepFinished: Self.keepFinished)
+            } else {
+                self.resolveMisses += 1
+                if self.resolveMisses >= 3 { self.resolve.clear() }
+            }
+        }
+    }
+
     /// Samples every working job, then refreshes what's shown when it's due, or at once when a
     /// job gets its first figures or loses them.
     private func measure() {
@@ -263,6 +287,11 @@ final class Store: ObservableObject {
         for job in working { paces[job.id, default: Pace()].add(date, bytes: job.doneBytes, fraction: job.fraction ?? 0) }
         var fresh: [String: Readout] = [:]
         for job in working {
+            // Resolve gives its own time left; its FPS is worked out from that.
+            if job.kind == "Resolve" {
+                if let readout = resolve.readout(for: job.id) { fresh[job.id] = readout }
+                continue
+            }
             guard var readout = paces[job.id]?.readout(at: date, showsBytes: job.showsBytes) else { continue }
             // An offload shows its copy speed while it is moving; a stall still shows as "—".
             if (readout.bytesPerSecond ?? 0) > 0, let copy = job.copySpeed(now: date) {
@@ -331,7 +360,10 @@ final class Store: ObservableObject {
 
     /// Failed jobs stay until cleared, keeping the menu bar red and the island open.
     func clearFailedJobs() {
-        for job in failed { sources.forEach { $0.tracker.dismiss(job.id) } }
+        for job in failed {
+            sources.forEach { $0.tracker.dismiss(job.id) }
+            resolve.dismiss(job.id)
+        }
         if demoJobs?.contains(where: { $0.state == .failed }) == true { demoJobs = nil }
         tick()
     }
@@ -595,7 +627,7 @@ struct IslandView: View {
 
     private func tint(_ job: Job) -> Color {
         switch job.state {
-        case .succeeded: return job.kind == "Render" ? .blue : .green
+        case .succeeded: return job.isRender ? .blue : .green
         case .failed: return .red
         case .paused, .cancelled: return .orange
         default:
@@ -703,7 +735,7 @@ struct IslandView: View {
                 }
                 HStack(spacing: 8) {
                     progressBar(job)
-                    detailText(job).frame(width: 96, alignment: .trailing)
+                    detailText(job).frame(width: 150, alignment: .trailing)
                 }
             }
             .frame(height: IslandMetrics.twoLineRowHeight)
@@ -753,8 +785,10 @@ struct IslandView: View {
         if job.isWaiting { return "waiting" }
         guard job.state == .running, let fraction = job.fraction else { return shortStatus(job) }
         if isWaitingForSlot(job) { return "\(Format.percent(fraction))% · waiting" }
-        let remaining = store.readouts[job.id]?.remaining
-        return ["\(Format.percent(fraction))%", remaining].compactMap { $0 }.joined(separator: " · ")
+        let readout = store.readouts[job.id]
+        // A render shows its FPS: Silverstack's for its transcodes, the measured one for Resolve.
+        let fps = job.isRender ? job.shownSpeed(readout) : nil
+        return ["\(Format.percent(fraction))%", fps, readout?.remaining].compactMap { $0 }.joined(separator: " · ")
     }
 
     private var expandedContent: some View {
@@ -897,7 +931,8 @@ struct IslandView: View {
         if job.state == .cancelled { parts.append("Stopped") }
         let sized = row.offload ?? job
         if job.state == .succeeded, let info = sized.info {
-            parts.append(sized.showsBytes ? Format.bytes(info.totalBytes) : "\(info.totalTasks) files")
+            parts.append(sized.showsBytes ? Format.bytes(info.totalBytes)
+                         : sized.kind == "Resolve" ? "\(info.totalTasks) frames" : "\(info.totalTasks) files")
         }
         if let ended = job.endedAt { parts.append(Format.ago(store.now.timeIntervalSince(ended))) }
         return parts.joined(separator: " · ")
@@ -1337,7 +1372,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     /// The drive icon between jobs; the pill and the chosen readouts while one runs.
     private func updateStatusItem() {
         guard statusItem != nil else { return }
-        let jobs = store.shown, now = Date(), options = prefs.menuBarOptions.subtracting(dropped)
+        let jobs = MenuBarStatus.ordered(store.shown, first: prefs.menuBarFirst), now = Date()
+        let options = prefs.menuBarOptions.subtracting(dropped)
         let active = MenuBarStatus.active(jobs)
         let failed = jobs.contains { $0.state == .failed }
         // Two seconds of green when the job the menu bar followed was the last one and it succeeded.
@@ -1350,7 +1386,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         let green = (greenUntil ?? .distantPast) > now && active == nil
         let hasText = !options.subtracting(.wheel).isEmpty
         // A failure turns the pill red but keeps the running job's figures; "Failed" only when nothing else runs.
-        let figures = MenuBarStatus.text(for: jobs, options: options, readouts: store.readouts, speedMode: prefs.speedMode)
+        let figures = MenuBarStatus.text(for: jobs, options: options, readouts: store.readouts,
+                                         speedMode: prefs.speedMode, order: prefs.menuBarOrder)
         let text = !hasText ? "" : green ? "Done" : failed && figures.isEmpty ? "Failed" : figures
         let tone = MenuBarStatus.tone(for: jobs, slow: !store.slow.isEmpty, green: green, quietAfter: Store.silentAfter, now: now)
         let busy = active != nil || failed || green

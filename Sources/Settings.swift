@@ -9,10 +9,18 @@ final class Preferences: ObservableObject {
     @Published var showIsland: Bool { didSet { defaults.set(showIsland, forKey: "showIsland") } }
     @Published var showMenuBar: Bool { didSet { defaults.set(showMenuBar, forKey: "showMenuBar") } }
     @Published var menuBarOptions: MenuBarOptions { didSet { defaults.set(menuBarOptions.rawValue, forKey: "menuBarOptions") } }
+    /// The order of the figures in the pill, set by dragging them in Settings.
+    @Published var menuBarOrder: [MenuBarOptions] {
+        didSet { defaults.set(menuBarOrder.map(\.key).joined(separator: ","), forKey: "menuBarOrder") }
+    }
     /// The slow copy warning as a whole: the notification, and the orange in the menu bar and island.
     @Published var notifySlow: Bool { didSet { defaults.set(notifySlow, forKey: "notifySlow") } }
     @Published var notifyJobs: Bool { didSet { defaults.set(notifyJobs, forKey: "notifyJobs") } }
     @Published var notifyLogs: Bool { didSet { defaults.set(notifyLogs, forKey: "notifyLogs") } }
+    /// DaVinci Resolve's render queue listed with Silverstack's jobs.
+    @Published var followResolve: Bool { didSet { defaults.set(followResolve, forKey: "followResolve") } }
+    /// Whose job the menu bar follows when Silverstack and Resolve both have one running.
+    @Published var menuBarFirst: MenuBarFirst { didSet { defaults.set(menuBarFirst.rawValue, forKey: "menuBarFirst") } }
     /// How often speed and time left change on screen, in seconds.
     @Published var refreshInterval: Double { didSet { defaults.set(refreshInterval, forKey: "refreshInterval") } }
     /// The speed shown while several jobs move bytes at once.
@@ -46,6 +54,9 @@ final class Preferences: ObservableObject {
         notifySlow = flag("notifySlow", true)
         notifyJobs = flag("notifyJobs", false)
         notifyLogs = flag("notifyLogs", false)
+        followResolve = flag("followResolve", true)
+        menuBarOrder = MenuBarOptions.order(defaults.string(forKey: "menuBarOrder"))
+        menuBarFirst = defaults.string(forKey: "menuBarFirst").flatMap(MenuBarFirst.init) ?? .silverstack
         refreshInterval = defaults.object(forKey: "refreshInterval") as? Double ?? 5
         speedMode = SpeedMode(rawValue: defaults.string(forKey: "speedMode") ?? "") ?? .total
         showVolumes = flag("showVolumes", true)
@@ -178,6 +189,8 @@ struct SettingsView: View {
 
     /// Measured on a copy laid out at full height, so the window fits its open sections exactly.
     @State private var contentHeight: CGFloat = 600
+    /// The menu bar figure being dragged to a new place.
+    @State private var dragged: MenuBarOptions?
     private var maxHeight: CGFloat { (NSScreen.main?.visibleFrame.height ?? 900) - 40 }
 
     var body: some View {
@@ -215,35 +228,58 @@ struct SettingsView: View {
                     }
                     .labelsHidden().fixedSize()
                 }
+                // Switches that share their row keep to the right edge, in line with the others.
                 HStack {
-                    Toggle("Show past jobs", isOn: $prefs.showPastJobs)
+                    Text("Show past jobs")
                     Spacer()
                     Picker("", selection: $prefs.pastJobs) {
                         ForEach(PastJobsShown.allCases, id: \.self) { Text($0.label).tag($0) }
                     }
                     .labelsHidden().fixedSize()
                     .disabled(!prefs.showPastJobs)
+                    RowSwitch(isOn: $prefs.showPastJobs)
+                }
+                HStack(spacing: 4) {
+                    Text("Show DaVinci Resolve renders")
+                    InfoButton("Renders in Resolve's render queue, also background renders, listed with Silverstack's jobs, with their FPS and time left. Resolve answers only when Preferences > System > General > External scripting using is set to Local.")
+                    Spacer()
+                    RowSwitch(isOn: $prefs.followResolve)
                 }
                 Toggle("Notify when a job finishes, fails or stops", isOn: $prefs.notifyJobs)
                 Toggle("Notify when Silverstack's logs can't be read", isOn: $prefs.notifyLogs)
             }
             Section {
                 Fold(title: "Menu bar", open: $menuBarOpen,
-                     info: "What the menu bar icon shows during a job. With nothing chosen, the drive icon itself takes the job's colour. If it would be hidden by the notch or a full menu bar, it leaves out the number of jobs, then the wheel, the percentage and the speed.",
+                     info: "What the menu bar icon shows during a job. Drag Percentage, Speed, Time left and Jobs to change their order; the wheel is always first. With nothing chosen, the drive icon itself takes the job's colour. If it would be hidden by the notch or a full menu bar, it leaves out the number of jobs, then the wheel, the percentage and the speed.",
                      detail: prefs.showMenuBar ? nil : "Off")
                 // Only the settings grey out when the icon is off, so the section still folds.
                 if menuBarOpen {
                     Toggle("Show in the menu bar", isOn: showMenuBar)
                     Group {
-                        MenuBarPreview(options: prefs.menuBarOptions)
+                        MenuBarPreview(options: prefs.menuBarOptions, order: prefs.menuBarOrder)
+                        // The wheel is the pill's left end; the figures after it can be dragged into any order.
                         HStack {
-                            option("Percentage", .percent, help: "Percentage done")
-                            option("Speed", .speed, help: "Copy, verify or render speed")
-                            option("Time left", .remaining, help: "Time remaining")
-                            option("Jobs", .jobCount, help: "Number of jobs")
-                            option("Wheel", .wheel, help: "Progress wheel")
+                            option(.wheel)
+                            ForEach(prefs.menuBarOrder, id: \.rawValue) { figure in
+                                option(figure)
+                                    .onDrag {
+                                        dragged = figure
+                                        return NSItemProvider(object: figure.key as NSString)
+                                    }
+                                    .onDrop(of: [.text], delegate: FigureDrop(target: figure, order: $prefs.menuBarOrder, dragged: $dragged))
+                            }
                         }
                         .frame(maxWidth: .infinity)
+                        HStack(spacing: 4) {
+                            Text("Follow first")
+                            InfoButton("When Silverstack and DaVinci Resolve both have a job running, whose job the menu bar shows. Time left is still the longest of all jobs.")
+                            Spacer()
+                            Picker("", selection: $prefs.menuBarFirst) {
+                                ForEach(MenuBarFirst.allCases, id: \.self) { Text($0.label).tag($0) }
+                            }
+                            .labelsHidden().fixedSize()
+                            .disabled(!prefs.followResolve)
+                        }
                     }
                     .disabled(!prefs.showMenuBar)
                 }
@@ -381,13 +417,17 @@ struct SettingsView: View {
         }
     }
 
-    private func option(_ title: String, _ option: MenuBarOptions, help: String) -> some View {
-        Toggle(title, isOn: Binding(get: { prefs.menuBarOptions.contains(option) },
-                                    set: { on in
-                                        if on { prefs.menuBarOptions.insert(option) } else { prefs.menuBarOptions.remove(option) }
-                                    }))
-            .toggleStyle(.button).help(help)
+    private func option(_ option: MenuBarOptions) -> some View {
+        Toggle(option.title, isOn: Binding(get: { prefs.menuBarOptions.contains(option) },
+                                           set: { on in
+                                               if on { prefs.menuBarOptions.insert(option) } else { prefs.menuBarOptions.remove(option) }
+                                           }))
+            .toggleStyle(.button).help(Self.help[option.key] ?? "")
     }
+
+    private static let help = ["percent": "Percentage done. Drag to move it.", "speed": "Copy, verify or render speed. Drag to move it.",
+                               "remaining": "Time remaining. Drag to move it.", "jobs": "Number of jobs. Drag to move it.",
+                               "wheel": "Progress wheel, always at the left end"]
 
     private func minimum(_ group: CardGroup) -> Binding<Double> {
         Binding(get: { prefs.rules.minimum[group] ?? 0 },
@@ -430,7 +470,7 @@ struct Fold: View {
             InfoButton(info)
             Spacer()
             if let detail { Text(detail).foregroundStyle(.secondary) }
-            if let isOn { Toggle("", isOn: isOn).labelsHidden().toggleStyle(.switch).controlSize(.small) }
+            if let isOn { RowSwitch(isOn: isOn) }
         }
     }
 }
@@ -475,6 +515,7 @@ struct NotchPreview: View {
 /// The menu bar pill as set, drawn by the pill's own code with sample figures.
 struct MenuBarPreview: View {
     let options: MenuBarOptions
+    var order = MenuBarOptions.figures
 
     var body: some View {
         Group {
@@ -494,6 +535,36 @@ struct MenuBarPreview: View {
         job.currentFile = "A001C001.MOV"
         let queued = Job(id: "queued", url: "", kind: "Render", startedAt: Date(), lastActivity: Date())
         return MenuBarStatus.text(for: [job, queued], options: options,
-                                  readouts: ["preview": Readout(speed: "466.6 MB/s", remaining: "1m 05s")])
+                                  readouts: ["preview": Readout(speed: "466.6 MB/s", remaining: "1m 05s")], order: order)
+    }
+}
+
+/// A switch without its own label, for rows that hold more than a title: the same size as the
+/// switches the form draws for its toggles, so they all line up.
+struct RowSwitch: View {
+    @Binding var isOn: Bool
+
+    var body: some View {
+        Toggle("", isOn: $isOn).labelsHidden().toggleStyle(.switch).controlSize(.mini)
+    }
+}
+
+/// Moves the dragged figure into the place of the one it is held over, so the row and the preview
+/// follow the pointer.
+struct FigureDrop: DropDelegate {
+    let target: MenuBarOptions
+    @Binding var order: [MenuBarOptions]
+    @Binding var dragged: MenuBarOptions?
+
+    func dropEntered(info: DropInfo) {
+        guard let dragged, dragged != target else { return }
+        withAnimation(.easeOut(duration: 0.15)) { order = MenuBarOptions.move(dragged, to: target, in: order) }
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
+
+    func performDrop(info: DropInfo) -> Bool {
+        dragged = nil
+        return true
     }
 }

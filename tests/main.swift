@@ -500,4 +500,52 @@ check(copier.copySpeed(now: second(100)), nil, "nothing copied in the last minut
 check(running("vv", "Verify").copySpeed(now: second(10)), nil, "verify jobs have no copy speed")
 check([c1.kindTag, v1.kindTag, r1.kindTag], ["Copy", "Verify", "Transcode"], "kind beside the card name")
 
+// DaVinci Resolve's render queue, as its scripting tool prints it.
+let resolveText = """
+DaVinci Resolve Script Interpreter
+BMRQ\ttrue
+BMRJ\tj1\tComplete\t100\t\t1194639\t88826\tB018C001_261204T3.mxf and more\tTL
+BMRJ\tj2\tRendering\t4\t430000\t\t100544\tC007C001_261204VB.mxf and more\tTL
+BMRJ\tj3\tReady for background render\t0\t\t\t109433\tD016C001_26120371.mxf\tTL
+BMRJ\tj4\tReady\t0\t\t\t1000\t\tOld timeline
+"""
+let parsed = ResolveRender.parse(resolveText)
+check(parsed?.rendering, true, "Resolve is rendering")
+check(parsed?.jobs.count, 4, "four jobs in the queue")
+check(parsed?.jobs.map(\.title), ["B018C001_261204T3 + more", "C007C001_261204VB + more", "D016C001_26120371", "Old timeline"], "first clip names")
+check(ResolveRender.parse("DaVinci Resolve Script Interpreter\n") == nil, true, "no answer from Resolve")
+let renders = parsed?.jobs ?? []
+check(renders.map { $0.state(rendering: true) }, [.succeeded, .running, .running, .running], "states while rendering")
+check(renders[3].state(rendering: false), nil, "a plain Ready job is ignored while nothing renders")
+let queue = ResolveQueue()
+queue.update(renders, rendering: true, now: second(0))
+check(queue.jobs.map(\.id), ["resolve-j2", "resolve-j3", "resolve-j4"], "finished renders already in the queue are history")
+check(queue.jobs.map(\.isWaiting), [false, true, true], "only the rendering job is under way")
+check(queue.jobs.first?.fraction, 0.04, "Resolve's own percentage")
+check(queue.jobs.first?.kindTag, "Resolve", "tag beside the name")
+// 96% of 100544 frames in 430 s: 224.47 FPS.
+check(queue.readout(for: "resolve-j2")?.speed, "224 FPS", "FPS from frames left over time left")
+check(queue.readout(for: "resolve-j2")?.remaining, "7m 10s", "Resolve's own time left")
+var doneRenders = renders
+doneRenders[1].status = "Complete"; doneRenders[1].percent = 100; doneRenders[1].msLeft = nil; doneRenders[1].msTaken = 450000
+queue.update(doneRenders, rendering: true, now: second(500))
+check(queue.recent.map(\.id), ["resolve-j2"], "a render seen finishing goes to past jobs")
+check(queue.recent.first?.startedAt, second(50), "its start from Resolve's render time")
+check(queue.recent.first?.isRender, true, "blue tick")
+queue.update(doneRenders, rendering: true, now: second(510))
+check(queue.jobs.map(\.id), ["resolve-j3", "resolve-j4"], "gone from the list after 8 s")
+check(ResolveRender.script.contains("\t"), false, "the Lua script keeps its escapes")
+// The menu bar follows Resolve first when chosen, otherwise Silverstack's jobs keep their place.
+let mixed = [c1] + queue.jobs + [v1]
+check(MenuBarStatus.ordered(mixed, first: .resolve).map(\.id), queue.jobs.map(\.id) + [c1.id, v1.id], "Resolve first")
+check(MenuBarStatus.ordered(mixed, first: .silverstack).map(\.id), mixed.map(\.id), "Silverstack first")
+// The menu bar figures in the order dragged in Settings.
+check(MenuBarOptions.order(nil).map(\.key), ["percent", "speed", "remaining", "jobs"], "standard order")
+check(MenuBarOptions.order("remaining,percent,bogus,percent").map(\.key), ["remaining", "percent", "speed", "jobs"], "saved order, missing ones after")
+check(MenuBarOptions.move(.jobCount, to: .percent, in: MenuBarOptions.figures).map(\.key), ["jobs", "percent", "speed", "remaining"], "dragged to the front")
+check(MenuBarOptions.move(.percent, to: .remaining, in: MenuBarOptions.figures).map(\.key), ["speed", "remaining", "percent", "jobs"], "dragged further along")
+check(MenuBarStatus.text(for: [c1, v1], options: [.percent, .remaining], readouts: lefts, order: MenuBarOptions.order("remaining,percent")),
+      "5m 0s · " + MenuBarStatus.text(for: [c1, v1], options: [.percent], readouts: lefts), "time left before the percentage")
+check(Format.fps(23.456), "23.5 FPS", "slow renders keep a decimal")
+
 if failures == 0 { print("All tests passed") } else { exit(1) }
