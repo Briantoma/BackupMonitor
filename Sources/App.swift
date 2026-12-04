@@ -600,8 +600,14 @@ struct IslandView: View {
         }
     }
 
+    /// Nothing at all has moved for a while: orange, and "No update for…".
     private func isSilent(_ job: Job) -> Bool {
-        job.state == .running && !job.isWaiting && store.now.timeIntervalSince(job.lastActivity) >= Store.silentAfter
+        Quiet.isStuck(job, among: store.shown, after: Store.silentAfter, now: store.now)
+    }
+
+    /// Quiet while other jobs move: waiting for one of Silverstack's slots, not stuck.
+    private func isWaitingForSlot(_ job: Job) -> Bool {
+        Quiet.isWaitingForSlot(job, among: store.shown, after: Store.silentAfter, now: store.now)
     }
 
     @ViewBuilder private var collapsedContent: some View {
@@ -684,16 +690,26 @@ struct IslandView: View {
     /// Name, a thin bar, then the percentage and time left, or how long it has waited.
     private func compactRow(_ job: Job) -> some View {
         HStack(spacing: 8) {
-            Text(job.title).font(.system(size: 12.5, weight: .medium)).lineLimit(1).truncationMode(.middle)
+            // A verify's card and disk each keep part of their name when the row is short of room.
+            HStack(spacing: 4) {
+                if let disk = job.verifyDisk, let card = job.info?.title {
+                    Text(card).lineLimit(1).truncationMode(.middle)
+                    Text("→").foregroundColor(palette.faint)
+                    Text(disk).lineLimit(1).truncationMode(.middle)
+                } else {
+                    Text(job.lineTitle).lineLimit(1).truncationMode(.middle)
+                }
+            }
+            .font(.system(size: 12.5, weight: .medium))
             kindTag(job, size: 11)
-            Spacer(minLength: 8)
+            Spacer(minLength: 6)
             Capsule().fill(palette.track)
                 .overlay(alignment: .leading) {
                     GeometryReader { bar in
                         Capsule().fill(tint(job)).frame(width: bar.size.width * CGFloat(job.isWaiting ? 0 : job.fraction ?? 0))
                     }
                 }
-                .frame(width: 90, height: 4)
+                .frame(width: 50, height: 4)
             Text(compactDetail(job)).font(.system(size: 11.5).monospacedDigit())
                 .foregroundColor(job.state == .failed ? .red : job.isWaiting ? palette.dim : palette.detail)
                 .lineLimit(1).frame(width: 96, alignment: .trailing)
@@ -701,8 +717,9 @@ struct IslandView: View {
     }
 
     private func compactDetail(_ job: Job) -> String {
-        if job.isWaiting { return "waiting \(Format.duration(store.now.timeIntervalSince(job.startedAt)))" }
+        if job.isWaiting { return "waiting" }
         guard job.state == .running, let fraction = job.fraction else { return shortStatus(job) }
+        if isWaitingForSlot(job) { return "\(Format.percent(fraction))% · waiting" }
         let remaining = store.readouts[job.id]?.remaining
         return ["\(Format.percent(fraction))%", remaining].compactMap { $0 }.joined(separator: " · ")
     }

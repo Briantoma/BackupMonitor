@@ -463,7 +463,31 @@ check(MenuBarStatus.text(for: [c1, c2], options: [.speed], readouts: rates, spee
 let lefts = ["c1": Readout(remaining: "1m 0s", secondsLeft: 60), "v1": Readout(remaining: "5m 0s", secondsLeft: 300),
              "c2": Readout(remaining: "—")]
 check(LongestRemaining.text(for: [c1, v1], following: c1, readouts: lefts), "5m 0s", "longest time left")
-check(LongestRemaining.text(for: [c1, c2, v1], following: c1, readouts: lefts), "—", "a stalled job has no end in sight")
+check(LongestRemaining.text(for: [c1, c2, v1], following: c1, readouts: lefts), "5m 0s",
+      "a job that doesn't move while others do is waiting for a slot")
+check(CombinedSpeed.text(for: [c1, c2], following: c1,
+                         readouts: ["c1": Readout(speed: "300.0 MB/s", bytesPerSecond: 300e6), "c2": Readout(speed: "—", bytesPerSecond: 0)],
+                         mode: .slowest), "300.0 MB/s", "a job waiting for a slot isn't the slowest")
+
+// Quiet jobs: waiting for a slot while another moves, stuck only when nothing moves.
+var quietVerify = running("qv", "Verify"); quietVerify.lastActivity = second(0)
+var busyVerify = running("bv", "Verify"); busyVerify.lastActivity = second(55)
+check(Quiet.isStuck(quietVerify, among: [quietVerify, busyVerify], after: 20, now: second(60)), false, "waiting for a slot")
+check(Quiet.isWaitingForSlot(quietVerify, among: [quietVerify, busyVerify], after: 20, now: second(60)), true, "slot wait seen")
+check(MenuBarStatus.tone(for: [quietVerify, busyVerify], slow: false, green: false, quietAfter: 20, now: second(60)), .neutral,
+      "no orange while another job moves")
+busyVerify.lastActivity = second(10)
+check(MenuBarStatus.tone(for: [quietVerify, busyVerify], slow: false, green: false, quietAfter: 20, now: second(60)), .orange,
+      "orange when nothing moves")
+
+// One-line rows name the card a verify reads back as well as the disk.
+var lineVerify = running("lv", "Verify")
+lineVerify.info = JobInfo(title: "A001_C001", totalTasks: 1)
+lineVerify.info?.verified = ["RAID_MASTER"]
+check(lineVerify.lineTitle, "A001_C001 → RAID_MASTER", "card and disk")
+lineVerify.info?.verified = ["A001_C001"]
+check(lineVerify.lineTitle, "A001_C001 (card)", "the card itself")
+check(c1.lineTitle, "c1", "an offload keeps its card name")
 check(MenuBarStatus.text(for: [c1, v1], options: [.remaining], readouts: lefts), "5m 0s", "menu bar shows the longest")
 check(LongestRemaining.text(for: [c2], following: c2, readouts: lefts), "—", "only a stalled job")
 check(LongestRemaining.text(for: [c1], following: c1, readouts: [:]), nil, "nothing measured yet")

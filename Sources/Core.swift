@@ -102,6 +102,18 @@ struct Job: Identifiable {
 
     private var verifiedDisks: [String] { info.map { info in info.verified.filter { $0 != info.title } } ?? [] }
 
+    /// For a one-line row, which has no line underneath: a verify names the card as well as the
+    /// disk it reads back, "A001_C001 → RAID_MASTER".
+    var lineTitle: String {
+        if let disk = verifyDisk, let info { return "\(info.title) → \(disk)" }
+        return title
+    }
+
+    /// The one destination disk a verify reads back, nil for the card itself or several disks.
+    var verifyDisk: String? {
+        kind == "Verify" && verifiedDisks.count == 1 ? verifiedDisks[0] : nil
+    }
+
     /// "Verify D004" under a disk's name, "Verify on 3 disks" when one job checks them all (Lab 8).
     var verifyLabel: String? {
         guard kind == "Verify", let info, !info.verified.isEmpty else { return nil }
@@ -201,13 +213,14 @@ struct Readout: Equatable {
 }
 
 /// The menu bar and the closed island give the longest time left of all running jobs: when
-/// that has passed, everything is done. A job that has stalled has no end in sight, so "—".
+/// that has passed, everything is done. A job that hasn't moved while others do is waiting for one
+/// of Silverstack's slots, so it is left out; "—" only when nothing at all is moving.
 enum LongestRemaining {
     static func text(for jobs: [Job], following job: Job, readouts: [String: Readout]) -> String? {
         let working = jobs.filter { $0.state == .running && !$0.isWaiting }
-        if working.contains(where: { readouts[$0.id]?.remaining == Readout.stalled }) { return Readout.stalled }
         let seconds = working.compactMap { readouts[$0.id]?.secondsLeft }
         if let longest = seconds.max() { return Format.duration(longest) }
+        if working.contains(where: { readouts[$0.id]?.remaining == Readout.stalled }) { return Readout.stalled }
         return job.state == .running ? readouts[job.id]?.remaining : nil
     }
 }
@@ -279,9 +292,12 @@ enum CombinedSpeed {
 
     /// nil until one of the jobs has been measured; "—" when none of them moved.
     static func combine(_ jobs: [Job], _ readouts: [String: Readout], _ mode: SpeedMode) -> String? {
-        let rates = jobs.filter { $0.state == .running && !$0.isWaiting && $0.showsBytes }
+        let measured = jobs.filter { $0.state == .running && !$0.isWaiting && $0.showsBytes }
             .compactMap { readouts[$0.id]?.bytesPerSecond }
-        guard !rates.isEmpty else { return nil }
+        guard !measured.isEmpty else { return nil }
+        // Jobs that haven't moved while others do are waiting for a slot: they don't count.
+        let rates = measured.filter { $0 > 0 }
+        if rates.isEmpty { return Readout.stalled }
         let total = rates.reduce(0, +)
         let value: Double
         switch mode {
@@ -913,9 +929,27 @@ extension MenuBarStatus {
     static func tone(for jobs: [Job], slow: Bool, green: Bool, quietAfter: TimeInterval, now: Date) -> PillTone {
         let going = jobs.filter { !$0.state.isFinished }
         if jobs.contains(where: { $0.state == .failed }) || going.contains(where: { $0.errors > 0 }) { return .red }
-        let quiet = going.contains { $0.state == .running && !$0.isWaiting && now.timeIntervalSince($0.lastActivity) >= quietAfter }
+        let quiet = going.contains { Quiet.isStuck($0, among: going, after: quietAfter, now: now) }
         if slow || quiet { return .orange }
         return green ? .green : .neutral
+    }
+}
+
+/// A running job with no log line for a while. While another job is still moving it is waiting for
+/// one of Silverstack's slots, as verifies do, rather than stuck: only when nothing moves is it stuck,
+/// which turns the menu bar and the job orange.
+enum Quiet {
+    static func isSilent(_ job: Job, after: TimeInterval, now: Date) -> Bool {
+        job.state == .running && !job.isWaiting && now.timeIntervalSince(job.lastActivity) >= after
+    }
+
+    static func isStuck(_ job: Job, among jobs: [Job], after: TimeInterval, now: Date) -> Bool {
+        isSilent(job, after: after, now: now)
+            && !jobs.contains { $0.id != job.id && $0.state == .running && !$0.isWaiting && !isSilent($0, after: after, now: now) }
+    }
+
+    static func isWaitingForSlot(_ job: Job, among jobs: [Job], after: TimeInterval, now: Date) -> Bool {
+        isSilent(job, after: after, now: now) && !isStuck(job, among: jobs, after: after, now: now)
     }
 }
 
