@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.9 - 2026-12-04
 
 - The menu bar menu no longer has Show Island (it stays in Settings), and Quit no longer shows a cross icon.
 
