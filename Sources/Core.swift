@@ -152,6 +152,8 @@ struct Job: Identifiable {
     /// Silverstack has no queued state of its own: jobs turn "started" within a second of
     /// being scheduled, then can sit for over half an hour before their first task.
     var isWaiting: Bool { state == .running && currentFile == nil }
+    /// A job under way takes two lines in the island and the menu: its names, then its progress.
+    var showsProgressLine: Bool { !isWaiting && !state.isFinished }
 
     /// 0...1 across the whole job, or nil when the total is unknown. Stays nil rather than
     /// guessing: a wrong percentage on an offload is worse than none.

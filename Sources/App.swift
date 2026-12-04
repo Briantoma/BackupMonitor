@@ -466,19 +466,23 @@ struct IslandMetrics {
         let listed = store.listed, hovering = store.isHovering
         let recent = hovering ? store.recent.count : 0
         let volumes: Int? = hovering && Preferences.shared.showVolumes && !store.volumes.isEmpty ? store.listedVolumes.count : nil
-        let height = Self.expandedHeight(compact: listed.compact.count, more: listed.more > 0, failed: !store.failed.isEmpty,
+        let height = Self.expandedHeight(compact: listed.compact.count,
+                                         twoLine: listed.compact.filter(\.showsProgressLine).count, more: listed.more > 0, failed: !store.failed.isEmpty,
                                          recent: recent, volumes: volumes, hovering: hovering,
                                          warning: store.logProblem != nil, top: self.height)
         let lists = (recent > 0 ? 26 + CGFloat(recent) * 26 : 0) + (volumes.map { 26 + CGFloat($0) * 26 } ?? 0)
         return (height, lists)
     }
 
-    static func expandedHeight(compact: Int, more: Bool, failed: Bool, recent: Int, volumes: Int?, hovering: Bool,
+    static let rowHeight: CGFloat = 26
+    static let twoLineRowHeight: CGFloat = 42
+
+    static func expandedHeight(compact: Int, twoLine: Int = 0, more: Bool, failed: Bool, recent: Int, volumes: Int?, hovering: Bool,
                                warning: Bool, top: CGFloat) -> CGFloat {
         func list(_ rows: Int) -> CGFloat { rows > 0 ? 26 + CGFloat(rows) * 26 : 0 }
         let controls: CGFloat = hovering ? 34 + (warning ? 34 : 0) : 0
         let volumeHeight = volumes.map { 26 + CGFloat($0) * 26 } ?? 0
-        let compactHeight: CGFloat = compact > 0 || more ? 8 + CGFloat(compact) * 26 + (more ? 22 : 0) + (failed ? 26 : 0) : 0
+        let compactHeight: CGFloat = compact > 0 || more ? 8 + CGFloat(compact) * rowHeight + CGFloat(twoLine) * (twoLineRowHeight - rowHeight) + (more ? 22 : 0) + (failed ? 26 : 0) : 0
         return top + compactHeight + list(recent) + volumeHeight + controls + 12
     }
 }
@@ -546,7 +550,7 @@ struct IslandView: View {
     private func menuRow(_ part: MenuPart) -> some View {
         Group {
             switch part {
-            case .compact(let id): if let job = store.shown.first(where: { $0.id == id }) { compactRow(job).frame(height: 26) }
+            case .compact(let id): if let job = store.shown.first(where: { $0.id == id }) { compactRow(job) }
             case .more(let count):
                 Text("+\(count) more").font(.system(size: 11.5)).foregroundColor(palette.faint).frame(height: 22)
             case .pastHeader:
@@ -678,7 +682,7 @@ struct IslandView: View {
                     }
                     .frame(height: 26)
                 }
-                ForEach(listed.compact) { compactRow($0).frame(height: 26) }
+                ForEach(listed.compact) { compactRow($0) }
                 if listed.more > 0 {
                     Text("+\(listed.more) more").font(.system(size: 11.5)).foregroundColor(palette.faint)
                         .frame(height: 22, alignment: .leading)
@@ -687,33 +691,62 @@ struct IslandView: View {
         }
     }
 
-    /// Name, a thin bar, then the percentage and time left, or how long it has waited.
-    private func compactRow(_ job: Job) -> some View {
-        HStack(spacing: 8) {
-            // A verify's card and disk each keep part of their name when the row is short of room.
-            HStack(spacing: 4) {
-                if let disk = job.verifyDisk, let card = job.info?.title {
-                    Text(card).lineLimit(1).truncationMode(.middle)
-                    Text("→").foregroundColor(palette.faint)
-                    Text(disk).lineLimit(1).truncationMode(.middle)
-                } else {
-                    Text(job.lineTitle).lineLimit(1).truncationMode(.middle)
+    /// A job under way: its names on one line, then its bar, percentage and time left on the next.
+    /// Queued and finished jobs keep one line: name, a thin bar, then "waiting" or how it ended.
+    @ViewBuilder private func compactRow(_ job: Job) -> some View {
+        if job.showsProgressLine {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 8) {
+                    jobNames(job)
+                    kindTag(job, size: 11)
+                    Spacer(minLength: 0)
+                }
+                HStack(spacing: 8) {
+                    progressBar(job)
+                    detailText(job).frame(width: 96, alignment: .trailing)
                 }
             }
-            .font(.system(size: 12.5, weight: .medium))
-            kindTag(job, size: 11)
-            Spacer(minLength: 6)
-            Capsule().fill(palette.track)
-                .overlay(alignment: .leading) {
-                    GeometryReader { bar in
-                        Capsule().fill(tint(job)).frame(width: bar.size.width * CGFloat(job.isWaiting ? 0 : job.fraction ?? 0))
-                    }
-                }
-                .frame(width: 50, height: 4)
-            Text(compactDetail(job)).font(.system(size: 11.5).monospacedDigit())
-                .foregroundColor(job.state == .failed ? .red : job.isWaiting ? palette.dim : palette.detail)
-                .lineLimit(1).frame(width: 96, alignment: .trailing)
+            .frame(height: IslandMetrics.twoLineRowHeight)
+        } else {
+            HStack(spacing: 8) {
+                jobNames(job)
+                kindTag(job, size: 11)
+                Spacer(minLength: 6)
+                progressBar(job).frame(width: 50)
+                detailText(job).frame(width: 96, alignment: .trailing)
+            }
+            .frame(height: IslandMetrics.rowHeight)
         }
+    }
+
+    /// A verify's card and disk each keep part of their name when the row is short of room.
+    private func jobNames(_ job: Job) -> some View {
+        HStack(spacing: 4) {
+            if let disk = job.verifyDisk, let card = job.info?.title {
+                Text(card).lineLimit(1).truncationMode(.middle)
+                Text("→").foregroundColor(palette.faint)
+                Text(disk).lineLimit(1).truncationMode(.middle)
+            } else {
+                Text(job.lineTitle).lineLimit(1).truncationMode(.middle)
+            }
+        }
+        .font(.system(size: 12.5, weight: .medium))
+    }
+
+    private func progressBar(_ job: Job) -> some View {
+        Capsule().fill(palette.track)
+            .overlay(alignment: .leading) {
+                GeometryReader { bar in
+                    Capsule().fill(tint(job)).frame(width: bar.size.width * CGFloat(job.isWaiting ? 0 : job.fraction ?? 0))
+                }
+            }
+            .frame(height: 4)
+    }
+
+    private func detailText(_ job: Job) -> some View {
+        Text(compactDetail(job)).font(.system(size: 11.5).monospacedDigit())
+            .foregroundColor(job.state == .failed ? .red : job.isWaiting ? palette.dim : palette.detail)
+            .lineLimit(1)
     }
 
     private func compactDetail(_ job: Job) -> String {
@@ -1180,7 +1213,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
     private var menuContentsKey: String {
         let listed = store.listed
-        return [listed.compact.map(\.id).joined(separator: ","), store.failed.map(\.id).joined(separator: ","),
+        // A job that starts or stops showing its progress line changes its row's height.
+        return [listed.compact.map { $0.id + ($0.showsProgressLine ? "+" : "") }.joined(separator: ","), store.failed.map(\.id).joined(separator: ","),
                 "\(listed.more)", store.recent.map(\.id).joined(separator: ","),
                 prefs.showVolumes ? store.visibleVolumes.map(\.key).joined(separator: ",") : "-",
                 store.logProblem ?? "", Updater.shared.available?.version ?? ""].joined(separator: "|")
