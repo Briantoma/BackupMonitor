@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.8 - 2026-12-04
+
+- DaVinci Resolve renders: jobs in Resolve's render queue, background renders included, are listed with Silverstack's jobs, tagged Resolve, with their FPS and time left. Needs Resolve's Preferences > System > General > External scripting using set to Local. On by default in Settings (Show DaVinci Resolve renders).
+- Follow first (Menu bar settings): when Silverstack and Resolve both have a job running, choose whose job the menu bar pill shows.
+- Drag Percentage, Speed, Time left and Jobs in Settings to set their order in the menu bar pill; the wheel stays first.
+- Running jobs take two lines: names and kind, then a full-width bar with the percentage and time left. Queued and finished jobs stay on one line.
+- One-line rows show a verify as card → disk, and queued jobs simply say waiting.
+- A job that is quiet while another job is moving is waiting for one of Silverstack's slots, not stuck: no orange, "waiting" in its row, and it no longer drags down the combined speed or time left.
+- Settings switches are all aligned on the right edge.
+
 ## 1.0.7 - 2026-11-30
 
 - Every job is one line in the island and the menu: name, kind, a thin progress bar, then the percentage and time left, "Failed" in red, or how long it has waited. Up to 20 jobs, then "+N more".
