@@ -242,7 +242,7 @@ final class Store: ObservableObject {
             : nil
         if problem != logProblem {
             logProblem = problem
-            if let problem, prefs.notifyLogs { Notifier.post(id: "logs", title: "Backup Monitor can't follow Silverstack", body: problem) }
+            if let problem, prefs.notifyLogs { Notifier.post(id: "logs", title: "DIT Monitor can't follow Silverstack", body: problem) }
         }
         let finished = sources.flatMap(\.tracker.recent) + resolve.recent
         if finished.map(\.signature) != lastFinished {
@@ -971,7 +971,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private var hoverSince: Date?
     private let menu = NSMenu()
     private static let idleIcon = NSImage(systemSymbolName: "externaldrive.badge.checkmark",
-                                          accessibilityDescription: "Backup Monitor")
+                                          accessibilityDescription: "DIT Monitor")
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         metrics = Self.measure(Self.screen)
@@ -1186,12 +1186,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             item.target = target
             return item
         }
-        submenu("Backup Monitor", [
-            item("About Backup Monitor", #selector(showAbout), "", target: self),
+        submenu("DIT Monitor", [
+            item("About DIT Monitor", #selector(showAbout), "", target: self),
             item("Settings…", #selector(showSettings), ",", target: self),
             .separator(),
-            item("Hide Backup Monitor", #selector(NSApplication.hide), "h"),
-            item("Quit Backup Monitor", #selector(NSApplication.terminate), "q"),
+            item("Hide DIT Monitor", #selector(NSApplication.hide), "h"),
+            item("Quit DIT Monitor", #selector(NSApplication.terminate), "q"),
         ])
         submenu("Edit", [
             item("Undo", Selector(("undo:")), "z"),
@@ -1261,8 +1261,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         menu.removeAllItems()
         if let update = Updater.shared.available {
             let updater = Updater.shared
-            let title = updater.installing ? "Installing Backup Monitor \(update.version)…"
-                : updater.canInstall ? "Install Backup Monitor \(update.version) and Relaunch" : "Download Backup Monitor \(update.version)…"
+            let title = updater.installing ? "Installing DIT Monitor \(update.version)…"
+                : updater.canInstall ? "Install DIT Monitor \(update.version) and Relaunch" : "Download DIT Monitor \(update.version)…"
             let item = menu.addItem(withTitle: title, action: updater.installing ? nil : #selector(downloadUpdate), keyEquivalent: "")
             item.target = self
             menu.addItem(.separator())
@@ -1303,8 +1303,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             menu.addItem(.separator())
         }
         menu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",").target = self
-        menu.addItem(withTitle: "About Backup Monitor", action: #selector(showAbout), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "Quit Backup Monitor", action: #selector(quit), keyEquivalent: "q").target = self
+        menu.addItem(withTitle: "About DIT Monitor", action: #selector(showAbout), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Quit DIT Monitor", action: #selector(quit), keyEquivalent: "q").target = self
     }
 
     // Own selector: macOS 26 adds an xmark icon to items calling terminate(_:).
@@ -1393,7 +1393,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         pill.iconTint = !busy ? nil : [.orange: NSColor.systemOrange, .red: .systemRed, .green: .systemGreen][tone]
         pill.update(open: busy && !options.isEmpty, text: text,
                     fraction: green ? 1 : active?.fraction, wheel: options.contains(.wheel), tone: tone)
-        statusItem.button?.setAccessibilityLabel(text.isEmpty ? "Backup Monitor" : "Backup Monitor, \(text)")
+        statusItem.button?.setAccessibilityLabel(text.isEmpty ? "DIT Monitor" : "DIT Monitor, \(text)")
         if !busy {
             dropped = []
         } else if prefs.showMenuBar && pill.isSettled && !options.isEmpty && itemIsHidden,

@@ -99,7 +99,7 @@ enum SettingsWindow {
     static func show(store: Store) {
         if window == nil {
             let window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
-            window.title = "Backup Monitor Settings"
+            window.title = "DIT Monitor Settings"
             window.isReleasedWhenClosed = false
             let content = NSHostingController(rootView: SettingsView(store: store))
             // Follows the volume list as cards are mounted and ejected.

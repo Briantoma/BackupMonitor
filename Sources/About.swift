@@ -10,7 +10,7 @@ enum About {
     @MainActor static func show() {
         if window == nil {
             let window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
-            window.title = "About Backup Monitor"
+            window.title = "About DIT Monitor"
             window.isReleasedWhenClosed = false
             let content = NSHostingController(rootView: AboutView())
             window.contentViewController = content
@@ -35,7 +35,7 @@ struct AboutView: View {
         VStack(spacing: 4) {
             Image(nsImage: NSApp.applicationIconImage)
                 .resizable().frame(width: 64, height: 64)
-            Text("Backup Monitor").font(.title3).bold()
+            Text("DIT Monitor").font(.title3).bold()
             Text("Version \(info["CFBundleShortVersionString"] as? String ?? "?")")
                 .font(.caption).foregroundStyle(.secondary)
 
@@ -46,8 +46,8 @@ struct AboutView: View {
             Text("Made by Oz Color")
             Link("shop.oz-color.fr", destination: About.shop)
 
-            Text("For Silverstack XT and Silverstack Lab. Offload Manager is not supported.").padding(.top, 12)
-            Text("Not affiliated with Pomfort.")
+            Text("For Silverstack XT, Silverstack Lab and DaVinci Resolve.").padding(.top, 12)
+            Text("Not affiliated with Pomfort or Blackmagic Design.")
             Text("Original idea from Joe Jamieson").padding(.top, 4)
 
             if let copyright = info["NSHumanReadableCopyright"] as? String {

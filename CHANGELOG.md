@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Backup Monitor is now DIT Monitor. Settings, notifications and updates carry over. A copy that updates itself keeps its old file name in Applications; install from the DMG to get "DIT Monitor.app".
+- About lists Silverstack XT, Silverstack Lab and DaVinci Resolve.
+
 ## 1.0.9 - 2026-12-04
 
 - The menu bar menu no longer has Show Island (it stays in Settings), and Quit no longer shows a cross icon.

@@ -101,8 +101,8 @@ final class Updater: ObservableObject {
         guard UserDefaults.standard.string(forKey: "notifiedUpdate") != release.version else { return }
         UserDefaults.standard.set(release.version, forKey: "notifiedUpdate")
         let content = UNMutableNotificationContent()
-        content.title = "Backup Monitor \(release.version) is available"
-        content.body = "Open Backup Monitor Settings or its menu to install it."
+        content.title = "DIT Monitor \(release.version) is available"
+        content.body = "Open DIT Monitor Settings or its menu to install it."
         UNUserNotificationCenter.current().add(
             UNNotificationRequest(identifier: "update-\(release.version)", content: content, trigger: nil))
     }

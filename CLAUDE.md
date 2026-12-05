@@ -1,13 +1,15 @@
-# Backup Monitor
+# DIT Monitor
+
+Named Backup Monitor until 1.0.9. Bundle ID (`fr.oz-color.backupmonitor`), executable (`BackupMonitor`), status item autosave name and the GitHub repo keep the old name on purpose: changing the bundle ID would lose settings and break self-update. The release DMG is `DITMonitor.dmg` (the updater takes any .dmg asset).
 
 macOS menu bar and notch app that follows Pomfort Silverstack XT / Lab offloads, verifies and transcodes by reading Silverstack's log and project database (read-only). Swift + AppKit/SwiftUI, no Xcode project: `build.sh` compiles with `swiftc`. Published as GitHub releases on Briantoma/BackupMonitor; the app updates itself from the latest release.
 
 ## Build, test, release
 
-- `zsh ./build.sh`: runs the tests (`tests/main.swift`, compiled with `Sources/Core.swift` and `Sources/Log.swift`), then builds `build/Backup Monitor.app` as a universal binary (arm64 + x86_64, macOS 13+), signed.
+- `zsh ./build.sh`: runs the tests (`tests/main.swift`, compiled with `Sources/Core.swift` and `Sources/Log.swift`), then builds `build/DIT Monitor.app` as a universal binary (arm64 + x86_64, macOS 13+), signed.
 - `zsh ./build.sh install`: also copies to /Applications and opens it.
-- `zsh ./build.sh dmg`: also builds `build/BackupMonitor.dmg`, notarised and stapled. It needs the **Developer ID Application: Oz Color Shop (8HMFSMY38P)** certificate in the keychain and a notarytool keychain profile named **oz-color-notary**. Both were set up on the MacBook only; on another Mac, check `security find-identity -v -p codesigning` and `xcrun notarytool history --keychain-profile oz-color-notary` before releasing.
-- Release: raise `CFBundleShortVersionString` and `CFBundleVersion` in Info.plist, add a CHANGELOG entry (newest first), build the DMG, then `gh release create vX.Y.Z build/BackupMonitor.dmg --repo Briantoma/BackupMonitor --title "Backup Monitor X.Y.Z" --notes-file <notes> --target main`. Notes = that version's CHANGELOG section plus an install line. Check `gh api repos/Briantoma/BackupMonitor/releases/latest` returns the new tag. Only release when Thomas says so.
+- `zsh ./build.sh dmg`: also builds `build/DITMonitor.dmg`, notarised and stapled. It needs the **Developer ID Application: Oz Color Shop (8HMFSMY38P)** certificate in the keychain and a notarytool keychain profile named **oz-color-notary**. Both were set up on the MacBook only; on another Mac, check `security find-identity -v -p codesigning` and `xcrun notarytool history --keychain-profile oz-color-notary` before releasing.
+- Release: raise `CFBundleShortVersionString` and `CFBundleVersion` in Info.plist, add a CHANGELOG entry (newest first), build the DMG, then `gh release create vX.Y.Z build/DITMonitor.dmg --repo Briantoma/BackupMonitor --title "DIT Monitor X.Y.Z" --notes-file <notes> --target main`. Notes = that version's CHANGELOG section plus an install line. Check `gh api repos/Briantoma/BackupMonitor/releases/latest` returns the new tag. Only release when Thomas says so.
 - Thomas sometimes edits README.md on GitHub: fetch and rebase (`--autostash`) before pushing. Don't commit the local `.gitignore` change or `.ignore`.
 
 ## Testing without Silverstack running
@@ -42,7 +44,7 @@ macOS menu bar and notch app that follows Pomfort Silverstack XT / Lab offloads,
 - Menu bar pill: drawn as the status item's own image (menu bar managers like Ice show a grey box otherwise; a faint one remains on macOS 26, accepted). Each job row in the menu is its own menu item so long menus scroll.
 - Past jobs: saved 14 days in UserDefaults (`pastJobs.saved`), shown in the island and menu as Today / This week / Last 5, 10, 20, or hidden.
 - Self-update: downloads the release DMG, checks bundle ID, newer version, Oz Color team signature and Gatekeeper, swaps the app and relaunches.
-- About: Oz Color logo and link, "Original idea from Joe Jamieson", for Silverstack XT and Lab only (Offload Manager not supported), not affiliated with Pomfort.
+- About: Oz Color logo and link, "Original idea from Joe Jamieson", for Silverstack XT, Silverstack Lab and DaVinci Resolve, not affiliated with Pomfort or Blackmagic Design.
 
 ## Open
 

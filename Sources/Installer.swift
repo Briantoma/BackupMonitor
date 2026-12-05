@@ -2,7 +2,7 @@ import AppKit
 import Security
 
 /// Installs a release in place of the running app. Nothing is touched until the new app has been
-/// checked: Backup Monitor's bundle ID, a newer version, signed by Oz Color's Developer ID and
+/// checked: DIT Monitor's bundle ID, a newer version, signed by Oz Color's Developer ID and
 /// accepted by Gatekeeper, which includes Apple's notarisation. Then a small helper waits for this
 /// app to quit, swaps the two copies (putting the old one back if that fails) and opens the new one.
 enum UpdateInstaller {
@@ -39,7 +39,7 @@ enum UpdateInstaller {
 
         let candidates = (try? files.contentsOfDirectory(at: mount, includingPropertiesForKeys: nil)) ?? []
         guard let app = candidates.first(where: { Bundle(url: $0)?.bundleIdentifier == Bundle.main.bundleIdentifier }) else {
-            throw Failure("the download doesn't contain Backup Monitor")
+            throw Failure("the download doesn't contain DIT Monitor")
         }
         let version = Bundle(url: app)?.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
         guard Updater.isNewer(version, than: current) else { throw Failure("the download isn't a newer version") }

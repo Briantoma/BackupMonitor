@@ -1,9 +1,9 @@
 #!/bin/zsh
-# Builds Backup Monitor.app with the Command Line Tools (no Xcode needed). Runs the tests first.
+# Builds DIT Monitor.app with the Command Line Tools (no Xcode needed). Runs the tests first.
 #   ./build.sh           build into build/
 #   ./build.sh install   build, copy to /Applications and open it
 #   ./build.sh icon      redraw Resources/AppIcon.icns from tools/make_icon.swift
-#   ./build.sh dmg       build, then build/BackupMonitor.dmg (app + Applications shortcut) for a GitHub release
+#   ./build.sh dmg       build, then build/DITMonitor.dmg (app + Applications shortcut) for a GitHub release
 set -euo pipefail
 cd "${0:A:h}"
 
@@ -26,7 +26,7 @@ mkdir -p build
 swiftc -O Sources/Core.swift Sources/Log.swift tests/main.swift -o build/tests
 ./build/tests
 
-APP="build/Backup Monitor.app"
+APP="build/DIT Monitor.app"
 /bin/rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 # Universal: one binary for Apple Silicon and Intel Macs.
@@ -50,18 +50,18 @@ echo "Built $APP, signed: ${SIGN_ID:-ad hoc}"
 if [ "${1:-}" = "install" ]; then
   /usr/bin/osascript -e 'tell application id "fr.oz-color.backupmonitor" to quit' 2>/dev/null || true
   for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x BackupMonitor >/dev/null || break; sleep 0.5; done
-  /bin/rm -rf "/Applications/Backup Monitor.app"
-  /usr/bin/ditto "$APP" "/Applications/Backup Monitor.app"
-  open "/Applications/Backup Monitor.app"
+  /bin/rm -rf "/Applications/DIT Monitor.app" "/Applications/Backup Monitor.app"
+  /usr/bin/ditto "$APP" "/Applications/DIT Monitor.app"
+  open "/Applications/DIT Monitor.app"
   echo "Installed in /Applications"
 fi
 
 if [ "${1:-}" = "dmg" ]; then
-  /bin/rm -rf build/dmg build/BackupMonitor.dmg
+  /bin/rm -rf build/dmg build/DITMonitor.dmg
   mkdir build/dmg
-  /usr/bin/ditto "$APP" "build/dmg/Backup Monitor.app"
+  /usr/bin/ditto "$APP" "build/dmg/DIT Monitor.app"
   ln -s /Applications build/dmg/Applications
-  hdiutil create -quiet -volname "Backup Monitor" -srcfolder build/dmg -fs HFS+ -format UDZO build/BackupMonitor.dmg
+  hdiutil create -quiet -volname "DIT Monitor" -srcfolder build/dmg -fs HFS+ -format UDZO build/DITMonitor.dmg
   /bin/rm -rf build/dmg
   # Notarized when signed with Developer ID and the notarytool login is saved under NOTARY_PROFILE
   # (once: xcrun notarytool store-credentials oz-color-notary --apple-id ... --team-id ...).
@@ -69,14 +69,14 @@ if [ "${1:-}" = "dmg" ]; then
   case "$SIGN_ID" in
     "Developer ID Application:"*)
       if xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>&1; then
-        codesign --force --timestamp --sign "$SIGN_ID" build/BackupMonitor.dmg
-        xcrun notarytool submit build/BackupMonitor.dmg --keychain-profile "$NOTARY_PROFILE" --wait
-        xcrun stapler staple build/BackupMonitor.dmg
-        spctl -a -t open --context context:primary-signature -v build/BackupMonitor.dmg
+        codesign --force --timestamp --sign "$SIGN_ID" build/DITMonitor.dmg
+        xcrun notarytool submit build/DITMonitor.dmg --keychain-profile "$NOTARY_PROFILE" --wait
+        xcrun stapler staple build/DITMonitor.dmg
+        spctl -a -t open --context context:primary-signature -v build/DITMonitor.dmg
       else
         echo "Not notarized: no notarytool login saved as \"$NOTARY_PROFILE\"."
       fi ;;
     *) echo "Not notarized: needs a Developer ID Application certificate." ;;
   esac
-  echo "Built build/BackupMonitor.dmg (v$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Info.plist))"
+  echo "Built build/DITMonitor.dmg (v$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Info.plist))"
 fi
