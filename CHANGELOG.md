@@ -4,6 +4,8 @@
 
 - Backup Monitor is now DIT Monitor. Settings, notifications and updates carry over. A copy that updates itself keeps its old file name in Applications; install from the DMG to get "DIT Monitor.app".
 - About lists Silverstack XT, Silverstack Lab and DaVinci Resolve.
+- The slow copy warning is off by default; switch it on in Settings. A choice already made in Settings is kept.
+- The GitHub repository is now Briantoma/DITMonitor.
 
 ## 1.0.9 - 2026-12-04
 

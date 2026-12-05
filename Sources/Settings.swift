@@ -51,7 +51,7 @@ final class Preferences: ObservableObject {
         showMenuBar = flag("showMenuBar", true)
         menuBarOptions = MenuBarOptions(rawValue: defaults.object(forKey: "menuBarOptions") as? Int
                                         ?? MenuBarOptions([.percent, .wheel]).rawValue)
-        notifySlow = flag("notifySlow", true)
+        notifySlow = flag("notifySlow", false)
         notifyJobs = flag("notifyJobs", false)
         notifyLogs = flag("notifyLogs", false)
         followResolve = flag("followResolve", true)

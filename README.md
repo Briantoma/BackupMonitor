@@ -43,7 +43,7 @@ Jobs in Resolve's render queue, background renders included, are listed with Sil
 
 ## Slow copy warning
 
-Each card is checked on its own real copy speed: the size of each file over the time its copy phase took. After 30 seconds of copying under the minimum for its group, the job turns orange, the pill turns orange and a notification is sent. Copy phase only; switch it off in Settings.
+Each card is checked on its own real copy speed: the size of each file over the time its copy phase took. After 30 seconds of copying under the minimum for its group, the job turns orange, the pill turns orange and a notification is sent. Copy phase only. Off by default: switch it on in Settings.
 
 A card's group comes from the entries in Settings, separated by commas: a single letter is a camera letter, the first letter of names like `A015CAZH` or `D902_261103`; anything longer matches the start of a card name, so `CANTAR_SD` also covers `CANTAR_SD_2`. Defaults, all editable:
 
