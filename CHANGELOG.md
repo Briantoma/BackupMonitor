@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 - 2026-12-05
 
 - Backup Monitor is now DIT Monitor. Settings, notifications and updates carry over. A copy that updates itself keeps its old file name in Applications; install from the DMG to get "DIT Monitor.app".
 - About lists Silverstack XT, Silverstack Lab and DaVinci Resolve.
