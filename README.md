@@ -25,7 +25,7 @@ A green tick beside a volume means every file on it was copied by a successful S
 
 ## Menu bar
 
-<p align="center"><img src="docs/menubar.png" width="300" alt="Menu bar pill: progress wheel, 92%, 3.21 GB/s, 6s left"></p>
+<p align="center"><img src="docs/menubar.png" width="460" alt="Menu bar pill: progress wheel, 39%, Copy 651.9 MB/s, Verify 423.4 MB/s, 13s left"></p>
 
 While a job runs the icon becomes a pill with the progress wheel and any of percentage, speed, time left and number of jobs, dragged into the order you want in Settings. It opens from a circle when a job starts and folds back when it ends: neutral while copying, orange when a card is slow or a job stops moving, red when a job fails (it keeps showing the running job's figures), green with "Done" for 2 seconds after the last job succeeds. If the notch or a full menu bar would hide it, it drops the number of jobs, then the wheel, the percentage and the speed.
 
