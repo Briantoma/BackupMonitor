@@ -1,6 +1,6 @@
 # DIT Monitor
 
-**[Download DIT Monitor (DMG)](https://github.com/Briantoma/BackupMonitor/releases/latest)** · [all releases](https://github.com/Briantoma/BackupMonitor/releases)
+**[Download DIT Monitor (DMG)](https://github.com/Briantoma/DITMonitor/releases/latest)** · [all releases](https://github.com/Briantoma/DITMonitor/releases)
 
 Follows Silverstack offloads, verifies and transcodes, and DaVinci Resolve renders, around the notch and in the menu bar, and warns when a card copies too slowly. For Silverstack XT, Silverstack Lab and DaVinci Resolve. Not affiliated with Pomfort or Blackmagic Design. Original idea from Joe Jamieson.
 
