@@ -46,7 +46,7 @@ struct AboutView: View {
             Text("Made by Oz Color")
             Link("shop.oz-color.fr", destination: About.shop)
 
-            Text("For Silverstack XT, Silverstack Lab and DaVinci Resolve.").padding(.top, 12)
+            Text("For Silverstack XT, Silverstack Lab and DaVinci Resolve.").fixedSize(horizontal: false, vertical: true).padding(.top, 12)
             Text("Not affiliated with Pomfort or Blackmagic Design.")
             Text("Original idea from Joe Jamieson").padding(.top, 4)
 
